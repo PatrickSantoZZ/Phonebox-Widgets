@@ -57,7 +57,7 @@ switch ($Only) {
         for ($i = $list.Count - 1; $i -ge 0; $i--) { if ($list[$i]['id'].GetValue[string]() -eq 'warframe-alerts') { $list.RemoveAt($i) } }
         $list.Add([System.Text.Json.Nodes.JsonNode]::Parse((@{
             id = 'warframe-alerts'; label = 'Warframe alerts'; icon = '🔔'; cmd = (Resolve-Path $Feed).Path; args = 'rule {value}'
-            value = @{ min = 0; max = 399999999; step = 1 }
+            value = @{ min = 0; max = 499999999; step = 1 }
         } | ConvertTo-Json -Depth 3)))
         Write-Host "Shortcut 'warframe-alerts' added"
         $script:uploadIcon = $true

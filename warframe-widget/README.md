@@ -45,13 +45,16 @@ You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`
 
 **On the phone:** put the **Fissure alerts** widget on a page (`pwsh .\install.ps1 -Page <page> -Only alerts`; it also adds
 the shortcut `warframe-alerts` it needs). Pick relic, mission, location and mode, tap **Add rule**; ✕ removes one, the
-switch turns the notifications off and on. "Lith" to "Axi" also catch Omnia fissures (they take any relic but Requiem);
+first switch turns the notifications off and on, the second their sound (on: the phone chimes with the tone picked
+under **Settings › Display › Sound when a notification arrives**, even while that option is off; off: only the toast
+and the vibration). "Lith" to "Axi" also catch Omnia fissures (they take any relic but Requiem);
 the mode **Omnia only** catches only those. The rules are kept in `rules.json` next to `WarframeFeed.exe`.
 
 How it travels: a Custom HTML widget can send the computer nothing but numbers, so each change is one number
-(`1RRMMLLOO` adds a rule, `2000000NN` removes rule NN, `30000000X` switches the notifications) that the shortcut hands
+(`1RRMMLLOO` adds a rule, `2000000NN` removes rule NN, `30000000X` switches the notifications, `40000000X` their sound) that the shortcut hands
 to `WarframeFeed.exe rule <number>`. The feed saves it, sends the new list back to the phone and checks the fissures at
-once.
+once. A widget from before the sound switch needs `install.ps1 -Only alerts` once more, since the shortcut's highest
+number grew to `499999999`.
 
 **As text:** looking for a Void Cascade, or Axi Capture to crack a relic? Put it into `watch.txt` next to
 `WarframeFeed.exe` (the feed creates it with examples on its first start), one search per line:

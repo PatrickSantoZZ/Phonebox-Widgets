@@ -116,10 +116,11 @@ namespace WarframeFeed
                             notified.IntersectWith(matches.Select(m => m.Id));
                             var fresh = matches.Where(m => !notified.Contains(m.Id)).ToList();
                             // switched off on the phone: the matches still get their bell, but no notification
-                            if (!LoadRules().Enabled) { }
+                            var alertRules = LoadRules();
+                            if (!alertRules.Enabled) { }
                             else if (fresh.Count > 3)
-                                Notify(fresh.Count + " watched fissures", string.Join(" · ", fresh.Select(m => m.Title)));
-                            else foreach (var m in fresh) Notify(m.Title, m.Text);
+                                Notify(fresh.Count + " watched fissures", string.Join(" · ", fresh.Select(m => m.Title)), alertRules.Sound);
+                            else foreach (var m in fresh) Notify(m.Title, m.Text, alertRules.Sound);
                             foreach (var m in fresh) notified.Add(m.Id);
                             wait = TimeSpan.FromMinutes(3);
                             // a fissure or cycle that ends sooner: fetch again shortly after, for its successor
@@ -161,7 +162,7 @@ namespace WarframeFeed
 
         // ------------------------------------------------------------------ alert rules (set on the phone)
 
-        private sealed class Rules { public bool Enabled = true; public List<int[]> List = new List<int[]>(); }
+        private sealed class Rules { public bool Enabled = true, Sound = true; public List<int[]> List = new List<int[]>(); }
 
         private static Rules LoadRules()
         {
@@ -170,6 +171,7 @@ namespace WarframeFeed
             {
                 if (!(new JavaScriptSerializer().DeserializeObject(File.ReadAllText(_rulesFile)) is Dictionary<string, object> d)) return rules;
                 rules.Enabled = !(Get(d, "enabled") is bool on) || on;
+                rules.Sound = !(Get(d, "sound") is bool loud) || loud;
                 foreach (var r in (Get(d, "rules") as object[]) ?? new object[0])
                     if (r is object[] a && a.Length == 4) rules.List.Add(a.Select(x => Convert.ToInt32(x, CultureInfo.InvariantCulture)).ToArray());
             }
@@ -178,12 +180,12 @@ namespace WarframeFeed
         }
 
         private static void SaveRules(Rules rules) => File.WriteAllText(_rulesFile, new JavaScriptSerializer().Serialize(
-            new Dictionary<string, object> { ["enabled"] = rules.Enabled, ["rules"] = rules.List }));
+            new Dictionary<string, object> { ["enabled"] = rules.Enabled, ["sound"] = rules.Sound, ["rules"] = rules.List }));
 
         /// <summary>
         /// A change from the phone, as one number (a Custom HTML widget can send nothing else):
         /// 1RRMMLLOO adds a rule (relic, mission, location, mode: positions in the lists above), 2000000NN removes rule NN,
-        /// 30000000X turns the notifications off (0) or on (1).
+        /// 30000000X turns the notifications off (0) or on (1), 40000000X their chime off (0) or on (1).
         /// </summary>
         private static bool ChangeRules(long code)
         {
@@ -206,11 +208,15 @@ namespace WarframeFeed
                 case 3:
                     rules.Enabled = arg != 0;
                     break;
+                case 4:
+                    rules.Sound = arg != 0;
+                    break;
                 default:
                     return false;
             }
             SaveRules(rules);
             PushRules(rules);
+            if (op == 4) return true;   // the chime changes no match: no need to fetch again
             try { using (var e = EventWaitHandle.OpenExisting(WakeName)) e.Set(); } catch { }   // the running feed matches again now
             return true;
         }
@@ -219,6 +225,7 @@ namespace WarframeFeed
         private static void PushRules(Rules rules) => Push(new JavaScriptSerializer().Serialize(new Dictionary<string, object>
         {
             ["enabled"] = rules.Enabled,
+            ["sound"] = rules.Sound,
             ["rules"] = rules.List,
             ["lists"] = new Dictionary<string, object> { ["relics"] = Relics, ["missions"] = Missions, ["locations"] = Locations, ["modes"] = Modes },
             ["max"] = MaxRules,
@@ -574,10 +581,11 @@ namespace WarframeFeed
 
         private static string Left(TimeSpan t) => t.TotalHours >= 1 ? (int)t.TotalHours + "h " + t.Minutes + "m" : Math.Max(1, (int)t.TotalMinutes) + "m";
 
-        /// <summary>A PhoneBox notification on the phone (toast and vibration).</summary>
-        private static void Notify(string title, string text)
+        /// <summary>A PhoneBox notification on the phone (toast and vibration, with the chime when sound is on).</summary>
+        private static void Notify(string title, string text, bool sound)
         {
-            var j = new JavaScriptSerializer().Serialize(new Dictionary<string, object> { ["title"] = title, ["text"] = text, ["level"] = "ok" });
+            // sound: true chimes and false stays silent, whatever "Sound when a notification arrives" says; the tone is the one picked there
+            var j = new JavaScriptSerializer().Serialize(new Dictionary<string, object> { ["title"] = title, ["text"] = text, ["level"] = "ok", ["sound"] = sound });
             try
             {
                 var request = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + _port + "/api/notify");
