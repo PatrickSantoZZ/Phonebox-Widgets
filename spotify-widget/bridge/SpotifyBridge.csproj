@@ -9,7 +9,7 @@
     <RootNamespace>SpotifyBridge</RootNamespace>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Product>PhoneBox Spotify Bridge</Product>
     <Description>Reads the Spotify desktop app and controls it for a PhoneBox Custom HTML widget.</Description>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
