@@ -56,7 +56,11 @@ You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`
    pwsh .\install.ps1                                            # shortcuts only
    pwsh .\install.ps1 -Page home -X 6 -Y 0 -W 6 -H 4              # ...and the widget at a free place on the page "home"
    pwsh .\install.ps1 -Page home -ReplaceWidget media             # ...or in place of an existing widget
+   pwsh .\install.ps1 -Page home -ReplaceWidget media -WithNowPlaying
    ```
+   `-WithNowPlaying` puts a Smart Stack there instead: this widget while Spotify is open, PhoneBox's own **Now playing**
+   the rest of the time (with its slider on the playing app's own volume, not Windows' master volume). The widget asks
+   the stack for attention while Spotify runs, so the switch happens by itself.
    The script saves a copy of `config.json` first. PhoneBox picks the change up by itself. Use `-Config <path>` when
    your agent runs with `--config`.
 3. Start `SpotifyBridge.exe` (it runs in the background, without a window). To start it with Windows, put a link to

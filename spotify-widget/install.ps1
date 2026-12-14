@@ -3,6 +3,7 @@
 #   .\install.ps1                                                 shortcuts only (default config: %APPDATA%\PhoneBox\config.json)
 #   .\install.ps1 -Page home -ReplaceWidget spotify-library        ...and put the widget where that widget is now
 #   .\install.ps1 -Page home -X 6 -Y 0 -W 6 -H 4                   ...or add it at a place of its own (12 x 6 grid)
+#   .\install.ps1 -Page home -ReplaceWidget media -WithNowPlaying  ...as a Smart Stack: Spotify while it is open, else "Now playing"
 #   .\install.ps1 -Config D:\PhoneBox\config.json                  a config somewhere else (agent started with --config)
 #
 # Needs PowerShell 7 (pwsh). A copy of the config is saved next to it first; PhoneBox picks the change up by itself.
@@ -12,7 +13,8 @@ param(
     [string]$Page,
     [string]$ReplaceWidget,
     [int]$X = -1, [int]$Y = -1, [int]$W = 6, [int]$H = 4,
-    [int]$Port = 8765
+    [int]$Port = 8765,
+    [switch]$WithNowPlaying
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'Please run this with PowerShell 7 (pwsh).' }
@@ -57,7 +59,22 @@ if ($Page) {
         $widget['x'] = $X; $widget['y'] = $Y; $widget['w'] = $W; $widget['h'] = $H
     }
     $options = [System.Text.Json.Nodes.JsonObject]::new()
-    $options['html'] = $html
+    if ($WithNowPlaying) {
+        # a Smart Stack: the Spotify card only while it asks (Spotify is open), PhoneBox's "Now playing" the rest of the
+        # time, its slider on the playing app's own volume ("volume": true) instead of Windows' master volume; no
+        # rotation and no dots, so it looks like one widget
+        $widget['type'] = 'stack'
+        $cards = [System.Text.Json.Nodes.JsonArray]::new()
+        $spotify = [System.Text.Json.Nodes.JsonNode]::Parse('{"id":"spotify","type":"html","enabled":true,"attentionOnly":true,"options":{}}')
+        $spotify['options']['html'] = $html
+        $cards.Add($spotify)
+        $cards.Add([System.Text.Json.Nodes.JsonNode]::Parse('{"id":"now-playing","type":"media","enabled":true,"options":{"volume":true}}'))
+        $options['widgets'] = $cards
+        $options['interval'] = 0
+        $options['showDots'] = $false
+    } else {
+        $options['html'] = $html
+    }
     $widget['options'] = $options
     for ($i = $widgets.Count - 1; $i -ge 0; $i--) {
         $id = $widgets[$i]['id'].GetValue[string]()

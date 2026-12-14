@@ -247,7 +247,7 @@ namespace SpotifyBridge
 
         private static string Signature(SpotifyUi.Snapshot ui, SpotifyMedia.Info media) => string.Join("|",
             ui.Found, ui.Minimized, ui.Shuffle, ui.Repeat, ui.Liked, ui.Volume, ui.Duration,
-            media?.Title, media?.Artist, media?.Playing, media?.Cover?.Length, _note);
+            media?.Title, media?.Artist, media?.Playing, media?.OtherPlaying, media?.Cover?.Length, _note);
 
         private static string State(SpotifyUi.Snapshot ui, SpotifyMedia.Info media, double position, DateTime now)
         {
@@ -260,6 +260,7 @@ namespace SpotifyBridge
             j.Str("album", media?.Album);
             j.Str("cover", media?.Cover);
             j.Bool("playing", media?.Playing ?? false);
+            j.Bool("otherPlaying", media?.OtherPlaying ?? false);
             j.Num("pos", Math.Round(position, 1));
             j.Num("dur", media?.Duration ?? ui.Duration);
             j.Num("at", (now - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds);

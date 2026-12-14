@@ -106,7 +106,14 @@
     render();
   });
 
+  // In a Smart Stack this card asks to be shown (tick "Only when it asks for attention" on it) while Spotify plays, or
+  // while it is open and nothing else plays: when a browser or another app plays, a card such as "Now playing" stands
+  // in. Outside a stack it does nothing.
+  let asking = null;
+  function ask(on) { if (on !== asking) { asking = on; phonebox.attention(on); } }
+
   function render() {
+    ask(!!(s && s.running && (playing || !s.otherPlaying)));
     const show = (card) => { $('card').hidden = !card; $('empty').hidden = card; };
     if (!s) { $('empty').textContent = T.noBridge; return show(false); }
     if (!s.running) { $('empty').textContent = T.noSpotify; return show(false); }
@@ -123,7 +130,10 @@
     for (const id of ['repeat', 'shuffle', 'mute']) $(id).disabled = !ui;
     $('volume').disabled = !ui || s.volume == null;
     // Spotify takes the volume in steps over a second or two: the slider keeps the dragged value meanwhile
-    if (performance.now() - touchedVolume > 4000 && s.volume != null) setVolume(s.volume);
+    if (performance.now() - touchedVolume > 4000) {
+      if (s.volume != null) setVolume(s.volume);
+      else { $('volume').style.setProperty('--v', '0%'); $('volText').textContent = '–'; }   // unknown: no stale number
+    }
     $('note').textContent = s.minimized ? T.minimized : '';
     tick();
   }
