@@ -1,0 +1,7 @@
+# build output (published as release downloads instead)
+dist/
+.build-tmp/
+bin/
+obj/
+*.pdb
+diag.txt

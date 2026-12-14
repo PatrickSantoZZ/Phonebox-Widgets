@@ -1,0 +1,10 @@
+[
+  { "id": "spotify-playpause", "label": "Spotify play / pause", "icon": "⏯️", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "play-pause" },
+  { "id": "spotify-next",      "label": "Spotify next",         "icon": "⏭️", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "next" },
+  { "id": "spotify-prev",      "label": "Spotify previous",     "icon": "⏮️", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "prev" },
+  { "id": "spotify-shuffle",   "label": "Spotify shuffle",      "icon": "🔀", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "shuffle" },
+  { "id": "spotify-repeat",    "label": "Spotify repeat",       "icon": "🔁", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "repeat" },
+  { "id": "spotify-mute",      "label": "Spotify mute",         "icon": "🔇", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "mute" },
+  { "id": "spotify-volume",    "label": "Spotify volume",       "icon": "🔊", "cmd": "C:\\path\\to\\SpotifyBridge.exe", "args": "volume {value}",
+    "value": { "min": 0, "max": 100, "step": 10 } }
+]
