@@ -1,0 +1,103 @@
+# Warframe for PhoneBox
+
+Three [PhoneBox](https://github.com/ersinkoc/phonebox) widgets with Warframe's live world state:
+
+| Widget | Shows |
+|---|---|
+| **Void fissures** (`fissures.html`) | Every active fissure: relic tier, mission, node, faction and a live countdown. Tabs for All / Normal / Steel Path / Void Storm. |
+| **Cycles** (`cycles.html`) | Plains of Eidolon, Earth, Orb Vallis, Cambion Drift, Zariman and Duviri: the state now, the countdown and what comes next. Below them the daily (00:00 UTC) and weekly (Monday 00:00 UTC) reset. |
+| **Overview** (`overview.html`) | Baro Ki'Teer (arrival, or his offers while he is there), Prime Resurgence (its Warframes, weapons and sentinels), Teshin's Steel Path reward, the arbitration now and next, events, the sortie, the archon hunt, the Circuit, and alerts / invasions with the rewards you care about. |
+| **Fissure alerts** (`alerts.html`) | Rules picked on the phone (relic, mission, location, mode); a new fissure that fits one brings a notification. Next to them the fissures that match right now. |
+
+```
+┌─ CYCLES ──────────┬─ VOID FISSURES ─────── [All 32|Normal 9|Steel Path 11|Void Storm 12] ─┐
+│ ☀ Plains   19m 05s │ Lith  Skirmish ⚡       Ogal Cluster · Earth — Grineer        26m 08s │
+│ ☀ Earth    3h 36m  │ Lith  Mobile Defense SP Aphrodite · Venus — Corpus          26m 10s │
+│ ❄ Vallis   16m 13s │ Meso  Spy               Shklovsky · Phobos — Corpus          10m 14s │
+│ ...                │ ...                                                                  │
+└────────────────────┴──────────────────────────────────────────────────────────────────────┘
+```
+
+The data comes from [api.warframestat.us](https://docs.warframestat.us) (no key needed); the arbitration schedule from
+[browse.wf](https://browse.wf/arbys.txt) with node names from [WFCD's node list](https://github.com/WFCD/warframe-worldstate-data),
+both fetched once a day. `WarframeFeed.exe` fetches it
+on the computer every 3 minutes, sooner when a fissure or cycle ends, and pushes it to PhoneBox, so **the phone needs no
+internet**. The widgets count the timers down by themselves every second.
+
+## Install
+
+You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`pwsh`) for the install script.
+
+1. Download `WarframeFeed.exe` from the releases (or build it, see below) and start it. It runs in the background,
+   without a window; to start it with Windows, put a link to it into `shell:startup`.
+2. Add a page in PhoneBox's layout editor (for example with the id `warframe`), then:
+   ```powershell
+   pwsh .\install.ps1 -Page warframe                          # cycles (4 wide) and fissures (8 wide) side by side
+   pwsh .\install.ps1 -Page warframe-info -Only overview      # the overview on a page of its own (12 x 6)
+   pwsh .\install.ps1 -Page home -Only cycles -X 0 -Y 4 -W 6 -H 2
+   ```
+   The script saves a copy of `config.json` first and PhoneBox picks the change up by itself. Use `-Config <path>`
+   when your agent runs with `--config`.
+
+**By hand instead of the script:** add a **Custom HTML** widget in the layout editor and paste one of the `.html` files.
+
+## Fissure alerts
+
+**On the phone:** put the **Fissure alerts** widget on a page (`pwsh .\install.ps1 -Page <page> -Only alerts`; it also adds
+the shortcut `warframe-alerts` it needs). Pick relic, mission, location and mode, tap **Add rule**; ✕ removes one, the
+switch turns the notifications off and on. "Lith" to "Axi" also catch Omnia fissures (they take any relic but Requiem);
+the mode **Omnia only** catches only those. The rules are kept in `rules.json` next to `WarframeFeed.exe`.
+
+How it travels: a Custom HTML widget can send the computer nothing but numbers, so each change is one number
+(`1RRMMLLOO` adds a rule, `2000000NN` removes rule NN, `30000000X` switches the notifications) that the shortcut hands
+to `WarframeFeed.exe rule <number>`. The feed saves it, sends the new list back to the phone and checks the fissures at
+once.
+
+**As text:** looking for a Void Cascade, or Axi Capture to crack a relic? Put it into `watch.txt` next to
+`WarframeFeed.exe` (the feed creates it with examples on its first start), one search per line:
+
+```
+Void Cascade
+Axi Capture
+Steel Path Omnia
+Neo Survival Grineer
+```
+
+A fissure matches a line when it fits **every word** of it: a relic tier (`lith`, `meso`, `neo`, `axi`, `requiem`),
+`omnia`, the mission, the node, the planet, the faction, and `steel`, `storm` or `normal`. For each matching fissure
+PhoneBox shows a **notification on the phone** (toast and vibration, once per fissure; more than three at once come as
+one), and the fissure widget marks it with a 🔔. Changes to the file count from the next fetch, within 3 minutes. After
+the feed restarts it reminds you once more of the matching fissures that are still open.
+
+## Settings
+
+At the top of each widget's script:
+
+- `LANG`: `'en'` (as in the game) or `'de'`.
+- `WANTED` (overview): the rewards that let an alert or invasion through, for example `['Orokin Reactor', 'Forma']`;
+  `[]` shows all of them.
+
+`WarframeFeed.exe` options: `--port 8766` when PhoneBox's local port isn't 8765, `--key <name>` for another push key
+(then also change `KEY` in the widgets), `--platform ps4|xb1|swi` (since cross-save, `pc` is the shared world state),
+`--watch <file>` for a reminder list somewhere else.
+
+| Command | |
+|---|---|
+| `WarframeFeed.exe` | run in the background (once; a second start does nothing) |
+| `WarframeFeed.exe once > data.txt` | fetch once and write what it would push |
+| `WarframeFeed.exe stop` | end the background program |
+
+## Limits
+
+- Arbitrations come from browse.wf's schedule, as api.warframestat.us reports only a placeholder for them.
+- Nodes the API has no name for yet (new ones, such as on Tau) show as "Node 124 · Tau".
+- A Custom HTML widget may not store anything, so the fissure tab goes back to "All" when PhoneBox rebuilds the layout
+  (for example when the phone turns).
+
+## Build it yourself
+
+With any .NET SDK (8 or later) installed:
+
+```powershell
+pwsh .\build.ps1      # -> dist\WarframeFeed.exe
+```

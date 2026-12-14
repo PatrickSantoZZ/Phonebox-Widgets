@@ -7,5 +7,6 @@ PhoneBox itself stays as it is: no fork, no rebuild.
 | Widget | What it shows | Needs |
 |---|---|---|
 | [Spotify (desktop app)](spotify-widget) | Cover, title, controls, progress and Spotify's own volume, without the Spotify API or Premium | Windows, Spotify desktop app |
+| [Warframe](warframe-widget) | Void fissures, open-world cycles, Baro, sortie, archon hunt, Circuit, events, alerts and invasions | Windows |
 
 Each folder has its own README with the setup.

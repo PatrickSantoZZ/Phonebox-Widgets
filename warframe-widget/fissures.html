@@ -1,0 +1,136 @@
+<!--
+  PhoneBox Custom HTML widget: Warframe void fissures
+  Needs WarframeFeed.exe running on the computer (it pushes the data under the key "warframe").
+-->
+<style>
+  :root { --muted: #9aa4b2; --line: rgba(255,255,255,.07); --chip: rgba(255,255,255,.08); --accent: #7fd1ff; }
+  .wrap { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; padding: 12px 14px 8px; font-size: clamp(12px, 2.3vw, 18px); }
+  .head { display: flex; align-items: center; gap: .6em; margin-bottom: .55em; flex-wrap: wrap; }
+  .title { font-size: .8em; font-weight: 700; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; margin-right: auto; }
+  .tabs { display: flex; gap: .35em; }
+  .tab { all: unset; padding: .3em .7em; border-radius: 999px; background: var(--chip); color: var(--muted); font-size: .82em; white-space: nowrap; }
+  .tab.on { background: var(--accent); color: #0b1016; font-weight: 700; }
+  .tiers { display: flex; gap: .3em; margin-right: auto; }
+  .title { margin-right: .3em !important; }
+  .tierchip { all: unset; padding: .25em .6em; border-radius: .45em; background: var(--chip); font-size: .8em; font-weight: 700; white-space: nowrap; opacity: .75; }
+  .tierchip.on { opacity: 1; box-shadow: inset 0 0 0 2px currentColor; }
+  .tierchip small { font-weight: 400; opacity: .75; margin-left: .3em; }
+  .tab small { opacity: .75; margin-left: .3em; }
+  .list { flex: 1; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; }
+  .list::-webkit-scrollbar { display: none; }
+  .row { display: grid; grid-template-columns: 4.6em 1fr auto; align-items: center; gap: .7em; padding: .45em 0; border-bottom: 1px solid var(--line); }
+  .tier { font-weight: 700; font-size: .85em; text-align: center; padding: .25em 0; border-radius: .4em; background: var(--chip); }
+  .t1 { color: #d39a62; } .t2 { color: #c9d1d9; } .t3 { color: #f0c94d; } .t4 { color: #c9a7ff; } .t5 { color: #ff7a7a; } .t6 { color: #7fe3d0; }
+  .what { min-width: 0; }
+  .mission { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .where { color: var(--muted); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .badge { display: inline-block; font-size: .7em; font-weight: 700; padding: .05em .45em; border-radius: .35em; margin-left: .4em; vertical-align: .12em; }
+  .sp { background: #5a1f24; color: #ff9b9b; } .storm { background: #1d3550; color: #8cc8ff; } .watch { background: #4a3d12; }
+  .row.watched { background: linear-gradient(90deg, rgba(240,201,77,.12), transparent 60%); }
+  .eta { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .eta.soon { color: #ffb15c; }
+  .empty, .note { color: var(--muted); text-align: center; padding: 1.5em .5em; }
+  .note { padding: .4em 0 0; font-size: .75em; }
+</style>
+
+<div class="wrap">
+  <div class="head">
+    <div class="title" id="title"></div>
+    <div class="tiers" id="tiers"></div>
+    <div class="tabs" id="tabs"></div>
+  </div>
+  <div class="list" id="list"></div>
+  <div class="note" id="note"></div>
+</div>
+
+<script>
+  const KEY = 'warframe';   // the push key WarframeFeed.exe writes (--key)
+  const LANG = 'en';        // 'en' (as in the game) or 'de'
+  const de = LANG === 'de';
+  const T = de
+    ? { title: 'Relic-Risse', all: 'Alle', normal: 'Normal', sp: 'Steel Path', storm: 'Void Storm', none: 'Gerade keine Risse in dieser Auswahl.',
+        noFeed: 'WarframeFeed läuft nicht auf dem PC.', stale: 'Daten von vor {m} min – WarframeFeed erreicht die API nicht.' }
+    : { title: 'Void fissures', all: 'All', normal: 'Normal', sp: 'Steel Path', storm: 'Void Storm', none: 'No fissures in this selection right now.',
+        noFeed: 'WarframeFeed is not running on the computer.', stale: 'Data from {m} min ago – WarframeFeed cannot reach the API.' };
+  const FILTERS = [
+    ['all', T.all, () => true],
+    ['normal', T.normal, (f) => !f.sp && !f.storm],
+    ['sp', T.sp, (f) => f.sp],
+    ['storm', T.storm, (f) => f.storm],
+    ['omnia', 'Omnia', (f) => f.tierNum === OMNIA],   // the fissures that take any relic but Requiem
+  ];
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // relic tiers: the first four always, Requiem only while there are some. Omnia is not a tier of its own: an Omnia
+  // fissure takes any relic but Requiem, so it shows under Lith, Meso, Neo and Axi.
+  const TIERS = [[1, 'Lith', true], [2, 'Meso', true], [3, 'Neo', true], [4, 'Axi', true], [5, 'Requiem', false]];
+  const OMNIA = 6;
+  const fits = (f, n) => f.tierNum === n || (f.tierNum === OMNIA && n >= 1 && n <= 4);
+  let data = null, filter = 'all', tier = 0;   // tier 0 = every tier
+
+  $('title').textContent = T.title;
+
+  phonebox.on('push', (all) => { const item = all && all[KEY]; data = item && item.data || null; render(); });
+
+  function left(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m ? m + 'm ' + String(s % 60).padStart(2, '0') + 's' : (s % 60) + 's';
+  }
+
+  function render() {
+    const now = Date.now();
+    if (!data) { $('tabs').innerHTML = $('tiers').innerHTML = ''; $('list').innerHTML = '<div class="empty">' + esc(T.noFeed) + '</div>'; $('note').textContent = ''; return; }
+    const live = (data.fissures || []).filter((f) => f.x > now);
+    const test = FILTERS.find((f) => f[0] === filter)[2];
+    const inTier = (f) => !tier || fits(f, tier);
+    // each filter's counts follow the other one
+    $('tiers').innerHTML = TIERS.filter(([n, , always]) => always || live.some((f) => f.tierNum === n)).map(([n, label]) =>
+      '<button class="tierchip t' + n + (n === tier ? ' on' : '') + '" data-t="' + n + '">' + esc(label) + '<small>' + live.filter((f) => fits(f, n) && test(f)).length + '</small></button>').join('');
+    $('tabs').innerHTML = FILTERS.map(([id, label, t]) =>
+      '<button class="tab' + (id === filter ? ' on' : '') + '" data-f="' + id + '">' + esc(label) + '<small>' + live.filter((f) => t(f) && inTier(f)).length + '</small></button>').join('');
+    const shown = live.filter((f) => test(f) && inTier(f)).sort((a, b) => (a.tierNum - b.tierNum) || (a.x - b.x));
+    $('list').innerHTML = shown.length ? shown.map((f) => {
+      const badges = (filter === 'all' && f.sp ? '<span class="badge sp">SP</span>' : '') + (filter === 'all' && f.storm ? '<span class="badge storm">⚡</span>' : '') +
+        (f.watched ? '<span class="badge watch">🔔</span>' : '');
+      const where = [f.node, f.planet].filter(Boolean).join(' · ') + (f.enemy ? ' — ' + f.enemy : '');
+      const ms = f.x - now;
+      return '<div class="row' + (f.watched ? ' watched' : '') + '"><div class="tier t' + (f.tierNum || 0) + '">' + esc(f.tier) + '</div>' +
+        '<div class="what"><div class="mission">' + esc(f.mission) + badges + '</div><div class="where">' + esc(where) + '</div></div>' +
+        '<div class="eta' + (ms < 5 * 60000 ? ' soon' : '') + '" data-x="' + f.x + '">' + left(ms) + '</div></div>';
+    }).join('') : '<div class="empty">' + esc(T.none) + '</div>';
+    const age = Math.floor((now - (data.at || now)) / 60000);
+    $('note').textContent = age >= 10 ? T.stale.replace('{m}', age) : '';
+  }
+
+  // the countdowns tick here; a fissure that ran out leaves the list
+  setInterval(() => {
+    const now = Date.now();
+    let gone = false;
+    document.querySelectorAll('.eta').forEach((el) => {
+      const ms = Number(el.dataset.x) - now;
+      if (ms <= 0) gone = true;
+      el.textContent = left(ms);
+      el.classList.toggle('soon', ms < 5 * 60000);
+    });
+    if (gone) render();
+  }, 1000);
+
+  $('tiers').addEventListener('click', (e) => {
+    const b = e.target.closest('.tierchip');
+    if (!b) return;
+    const n = Number(b.dataset.t);
+    tier = tier === n ? 0 : n;   // a second tap shows every tier again
+    $('list').scrollTop = 0;
+    render();
+  });
+
+  $('tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.tab');
+    if (!b) return;
+    filter = b.dataset.f;
+    $('list').scrollTop = 0;
+    render();
+  });
+
+  render();
+</script>

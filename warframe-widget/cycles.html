@@ -1,0 +1,84 @@
+<!--
+  PhoneBox Custom HTML widget: Warframe open-world cycles
+  Needs WarframeFeed.exe running on the computer (it pushes the data under the key "warframe").
+-->
+<style>
+  :root { --muted: #9aa4b2; --line: rgba(255,255,255,.07); --accent: #7fd1ff; }
+  .wrap { box-sizing: border-box; height: 100%; display: flex; flex-direction: column; padding: 12px 14px 8px; font-size: clamp(12px, 4.2vw, 20px); }
+  .title { font-size: .72em; font-weight: 700; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; margin-bottom: .4em; }
+  .list { flex: 1; display: flex; flex-direction: column; justify-content: space-around; min-height: 0; }
+  .row { display: grid; grid-template-columns: 1.7em 1fr auto; align-items: center; gap: .55em; padding: .2em 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: none; }
+  .icon { font-size: 1.25em; text-align: center; }
+  .name { font-size: .72em; color: var(--muted); }
+  .state { font-weight: 700; }
+  .right { text-align: right; font-variant-numeric: tabular-nums; }
+  .eta { font-weight: 600; }
+  .eta.soon { color: #ffb15c; }
+  .next { font-size: .7em; color: var(--muted); }
+  .empty { color: var(--muted); text-align: center; margin: auto; padding: 1em; }
+</style>
+
+<div class="wrap">
+  <div class="title" id="title"></div>
+  <div class="list" id="list"></div>
+</div>
+
+<script>
+  const KEY = 'warframe';   // the push key WarframeFeed.exe writes (--key)
+  const LANG = 'en';        // 'en' (as in the game) or 'de'
+  const de = LANG === 'de';
+  const L = de
+    ? { title: 'Zyklen', noFeed: 'WarframeFeed läuft nicht auf dem PC.', switching: 'wechselt…', then: 'dann',
+        daily: 'Daily Reset', weekly: 'Weekly Reset', dailySub: 'täglich 00:00 UTC', weeklySub: 'Montag 00:00 UTC', reset: 'Reset',
+        names: { cetus: 'Ebenen von Eidolon', earth: 'Erde', vallis: 'Orb Vallis', cambion: 'Cambion-Drift', zariman: 'Zariman', duviri: 'Duviri' },
+        states: { day: 'Tag', night: 'Nacht', warm: 'Warm', cold: 'Kalt', fass: 'Fass', vome: 'Vome', corpus: 'Corpus', grineer: 'Grineer',
+                  joy: 'Freude', anger: 'Wut', envy: 'Neid', sorrow: 'Trauer', fear: 'Angst' } }
+    : { title: 'Cycles', noFeed: 'WarframeFeed is not running on the computer.', switching: 'switching…', then: 'then',
+        daily: 'Daily reset', weekly: 'Weekly reset', dailySub: 'every day 00:00 UTC', weeklySub: 'Monday 00:00 UTC', reset: 'Reset',
+        names: { cetus: 'Plains of Eidolon', earth: 'Earth', vallis: 'Orb Vallis', cambion: 'Cambion Drift', zariman: 'Zariman', duviri: 'Duviri' },
+        states: { day: 'Day', night: 'Night', warm: 'Warm', cold: 'Cold', fass: 'Fass', vome: 'Vome', corpus: 'Corpus', grineer: 'Grineer',
+                  joy: 'Joy', anger: 'Anger', envy: 'Envy', sorrow: 'Sorrow', fear: 'Fear' } };
+  const ORDER = ['cetus', 'earth', 'vallis', 'cambion', 'zariman', 'duviri'];
+  const ICON = { day: '☀️', night: '🌙', warm: '🔥', cold: '❄️', fass: '🟠', vome: '🔵', corpus: '🔷', grineer: '🔶',
+                 joy: '😊', anger: '😠', envy: '😒', sorrow: '😢', fear: '😨' };
+  const NEXT = { day: 'night', night: 'day', warm: 'cold', cold: 'warm', fass: 'vome', vome: 'fass', corpus: 'grineer', grineer: 'corpus',
+                 sorrow: 'fear', fear: 'joy', joy: 'anger', anger: 'envy', envy: 'sorrow' };
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let data = null;
+
+  $('title').textContent = L.title;
+  phonebox.on('push', (all) => { const item = all && all[KEY]; data = item && item.data || null; render(); });
+
+  function left(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    return d ? d + 'd ' + h + 'h ' + String(m).padStart(2, '0') + 'm' : h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  }
+
+  // the game's resets, counted here: every day at 00:00 UTC, and Monday 00:00 UTC for the weekly one
+  function resets(now) {
+    const day = new Date(now); day.setUTCHours(24, 0, 0, 0);
+    const week = new Date(now); week.setUTCHours(0, 0, 0, 0);
+    week.setUTCDate(week.getUTCDate() + ((8 - week.getUTCDay()) % 7 || 7));
+    return [['🔄', L.daily, L.dailySub, day.getTime()], ['📅', L.weekly, L.weeklySub, week.getTime()]].map(([icon, name, sub, x]) => {
+      const ms = x - now;
+      return '<div class="row"><div class="icon">' + icon + '</div><div><div class="name">' + esc(sub) + '</div><div class="state">' + esc(name) + '</div></div>' +
+        '<div class="right"><div class="eta' + (ms < 60 * 60000 ? ' soon' : '') + '">' + left(ms) + '</div></div></div>';
+    }).join('');
+  }
+
+  function render() {
+    const now = Date.now();
+    if (!data || !data.cycles) { $('list').innerHTML = '<div class="empty">' + esc(L.noFeed) + '</div>' + resets(now); return; }
+    $('list').innerHTML = ORDER.filter((k) => data.cycles[k]).map((k) => {
+      const c = data.cycles[k], ms = (c.x || 0) - now, next = NEXT[c.state];
+      return '<div class="row"><div class="icon">' + (ICON[c.state] || '•') + '</div>' +
+        '<div><div class="name">' + esc(L.names[k]) + '</div><div class="state">' + esc(L.states[c.state] || c.state) + '</div></div>' +
+        '<div class="right"><div class="eta' + (ms < 5 * 60000 ? ' soon' : '') + '">' + (ms > 0 ? left(ms) : esc(L.switching)) + '</div>' +
+        (next ? '<div class="next">' + esc(L.then) + ' ' + (ICON[next] || '') + ' ' + esc(L.states[next] || next) + '</div>' : '') + '</div></div>';
+    }).join('') + resets(now);
+  }
+  setInterval(render, 1000);
+  render();
+</script>

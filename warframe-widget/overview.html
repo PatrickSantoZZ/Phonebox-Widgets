@@ -1,0 +1,145 @@
+<!--
+  PhoneBox Custom HTML widget: Warframe overview
+  Baro Ki'Teer, Prime Resurgence, Teshin, events, the sortie, the archon hunt, the Circuit and the alerts / invasions
+  whose rewards are on the list below. Needs WarframeFeed.exe running on the computer (push key "warframe").
+-->
+<style>
+  :root { --muted: #9aa4b2; --tile: rgba(255,255,255,.045); --line: rgba(255,255,255,.07); --accent: #7fd1ff; }
+  /* 20 columns: five tiles of 4 on top, four tiles of 5 below */
+  .grid { box-sizing: border-box; height: 100%; padding: 10px; display: grid; gap: 8px; font-size: clamp(11px, 1.45vw, 16px);
+          grid-template-columns: repeat(20, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); }
+  .tile.top { grid-column: span 4; }
+  .tile.low { grid-column: span 5; }
+  .now { color: var(--muted); font-size: .72em; text-transform: uppercase; letter-spacing: .08em; }
+  .watched .big::after { content: " 🔔"; }
+  .tile { background: var(--tile); border-radius: 12px; padding: .7em .8em; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; gap: .5em; margin-bottom: .35em; }
+  .label { font-size: .72em; font-weight: 700; letter-spacing: .1em; color: var(--accent); text-transform: uppercase; white-space: nowrap;
+           overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .time { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; flex: none; }
+  .time.soon { color: #ffb15c; }
+  .big { font-weight: 700; font-size: 1.08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { color: var(--muted); font-size: .82em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .body { overflow-y: auto; scrollbar-width: none; touch-action: pan-y; min-height: 0; }
+  .body::-webkit-scrollbar { display: none; }
+  .item { padding: .32em 0; border-top: 1px solid var(--line); }
+  .item:first-child { border-top: none; }
+  .item .what { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .item .mod { color: #ffcf7a; font-size: .78em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips { display: flex; flex-wrap: wrap; gap: .3em; margin-top: .2em; }
+  .chip { background: rgba(255,255,255,.08); border-radius: 999px; padding: .12em .55em; font-size: .8em; }
+  .group { color: var(--muted); font-size: .72em; text-transform: uppercase; letter-spacing: .08em; margin-top: .35em; }
+  .bar { height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); margin-top: .35em; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); }
+  .reward { color: #8fe3b0; white-space: normal !important; }
+  .none { color: var(--muted); font-size: .85em; }
+  .empty { grid-column: 1 / -1; grid-row: 1 / -1; display: grid; place-items: center; color: var(--muted); }
+</style>
+
+<div class="grid" id="grid"></div>
+
+<script>
+  // ---- settings -----------------------------------------------------------
+  const KEY = 'warframe';     // the push key WarframeFeed.exe writes (--key)
+  const LANG = 'en';          // 'en' (as in the game) or 'de'
+  // alerts and invasions show only when a reward contains one of these (case does not matter); [] shows all of them
+  const WANTED = ['Orokin Reactor', 'Orokin Catalyst', 'Forma', 'Exilus', 'Nitain', 'Riven', 'Wraith', 'Vandal', 'Kavat', 'Kubrow'];
+
+  const T = LANG === 'de' ? {
+    baro: "Baro Ki'Teer", arrives: 'kommt in', leaves: 'geht in', here: 'ist da', items: 'Angebote', varzia: 'Prime Resurgence', rotation: 'Rotation endet',
+    teshin: 'Teshin (Steel Path)', resets: 'wechselt in', events: 'Events', noEvents: 'Gerade keine Events.', sortie: 'Sortie', archon: 'Archon Hunt',
+    circuit: 'The Circuit', frames: 'Warframes', gear: 'Waffen & Sentinels', incarnon: 'Incarnon', rewards: 'Alerts & Invasionen', noRewards: 'Gerade nichts von deiner Liste.',
+    hidden: '{n} weitere ausgeblendet', vs: 'gegen', noFeed: 'WarframeFeed läuft nicht auf dem PC.', arbitration: 'Arbitration', nextArbi: 'danach',
+  } : {
+    baro: "Baro Ki'Teer", arrives: 'arrives in', leaves: 'leaves in', here: 'is here', items: 'items', varzia: 'Prime Resurgence', rotation: 'rotation ends',
+    teshin: 'Teshin (Steel Path)', resets: 'changes in', events: 'Events', noEvents: 'No events right now.', sortie: 'Sortie', archon: 'Archon Hunt',
+    circuit: 'The Circuit', frames: 'Warframes', gear: 'Weapons & sentinels', incarnon: 'Incarnon', rewards: 'Alerts & invasions', noRewards: 'Nothing from your list right now.',
+    hidden: '{n} more hidden', vs: 'vs', noFeed: 'WarframeFeed is not running on the computer.', arbitration: 'Arbitration', nextArbi: 'next',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const wanted = (text) => !WANTED.length || WANTED.some((w) => String(text || '').toLowerCase().includes(w.toLowerCase()));
+  let o = null;
+
+  phonebox.on('push', (all) => { const item = all && all[KEY]; o = item && item.data && item.data.overview || null; render(); });
+
+  function left(x) {
+    const s = Math.max(0, Math.floor((x - Date.now()) / 1000)), d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+    return d ? d + 'd ' + h + 'h ' + String(m).padStart(2, '0') + 'm' : h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  }
+  const time = (x) => x ? '<span class="time" data-x="' + x + '">' + left(x) + '</span>' : '';
+  const tile = (label, right, body, cls = '') => '<div class="tile ' + cls + '"><div class="head"><span class="label">' + esc(label) + '</span>' + (right || '') + '</div>' + body + '</div>';
+
+  function render() {
+    if (!o) { $('grid').innerHTML = '<div class="empty">' + esc(T.noFeed) + '</div>'; return; }
+    const tiles = [];
+
+    // ---- row 1: Baro, Varzia, Teshin, events
+    const b = o.baro;
+    tiles.push(tile(T.baro, b ? time(b.here ? b.leave : b.arrive) : '',
+      b ? '<div class="big">' + esc(b.here ? T.here : T.arrives) + '</div><div class="sub">' + esc(b.location) + (b.here ? ' · ' + b.items.length + ' ' + esc(T.items) : '') + '</div>'
+        : '<div class="none">–</div>'));
+    const v = o.varzia;
+    tiles.push(tile(T.varzia, v ? time(v.x) : '',
+      v && v.frames && v.frames.length
+        ? '<div class="group" style="margin-top:0">' + esc(T.frames) + '</div><div class="chips">' + v.frames.map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' +
+          (v.gear && v.gear.length ? '<div class="group">' + esc(T.gear) + '</div><div class="sub" style="white-space:normal">' + esc(v.gear.join(', ')) + '</div>' : '')
+        : '<div class="big">Varzia</div><div class="sub">' + esc(T.rotation) + '</div>'));
+    tiles.push(tile(T.teshin, o.teshin ? time(o.teshin.x) : '',
+      '<div class="big">' + esc(o.teshin ? o.teshin.reward : '–') + '</div><div class="sub">' + esc(T.resets) + '</div>'));
+    const ev = o.events || [];
+    tiles.push(tile(T.events, ev[0] ? time(ev[0].x) : '',
+      ev.length ? '<div class="body">' + ev.map((e) => '<div class="item"><div class="what">' + esc(e.name) + '</div><div class="sub">' + esc([e.where, (e.rewards || []).join(', ')].filter(Boolean).join(' · ')) + '</div>' +
+        (e.max ? '<div class="bar"><div style="width:' + Math.min(100, 100 * (e.score || 0) / e.max) + '%"></div></div>' : '') + '</div>').join('') + '</div>'
+        : '<div class="none">' + esc(T.noEvents) + '</div>'));
+
+    // ---- row 2: sortie, archon hunt, Circuit, alerts & invasions
+    const s = o.sortie;
+    tiles.push(tile(T.sortie, s ? time(s.x) : '', s ? '<div class="big">' + esc(s.boss) + '</div><div class="body">' +
+      s.missions.map((m) => '<div class="item"><div class="what">' + esc(m.mission) + '</div><div class="sub">' + esc(m.node) + '</div><div class="mod">' + esc(m.modifier) + '</div></div>').join('') + '</div>' : '<div class="none">–</div>'));
+    const a = o.archon;
+    tiles.push(tile(T.archon, a ? time(a.x) : '', a ? '<div class="big">' + esc(a.boss) + '</div><div class="body">' +
+      a.missions.map((m) => '<div class="item"><div class="what">' + esc(m.mission) + '</div><div class="sub">' + esc(m.node) + '</div></div>').join('') + '</div>' : '<div class="none">–</div>'));
+    const c = o.circuit || {};
+    tiles.push(tile(T.circuit, '', '<div class="body">' +
+      (c.normal ? '<div class="group">' + esc(T.frames) + '</div><div class="chips">' + c.normal.map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') +
+      (c.hard ? '<div class="group">' + esc(T.incarnon) + '</div><div class="chips">' + c.hard.map((n) => '<span class="chip">' + esc(n) + '</span>').join('') + '</div>' : '') + '</div>'));
+    const alerts = (o.alerts || []).filter((x) => wanted(x.reward));
+    const invasions = (o.invasions || []).filter((x) => wanted(x.attackerReward) || wanted(x.defenderReward));
+    const hidden = (o.alerts || []).length + (o.invasions || []).length - alerts.length - invasions.length;
+    const rows = alerts.map((x) => '<div class="item"><div class="what reward">' + esc(x.reward) + '</div><div class="sub">' + esc(x.mission + ' · ' + x.node) + '</div>' +
+        '<div class="sub">' + time(x.x) + '</div></div>')
+      .concat(invasions.map((x) => '<div class="item"><div class="what reward">' + esc([x.attackerReward, x.defenderReward].filter(Boolean).join(' / ')) + '</div>' +
+        '<div class="sub">' + esc(x.node + ' · ' + x.attacker + ' ' + T.vs + ' ' + x.defender) + '</div>' +
+        '<div class="bar"><div style="width:' + Math.max(0, Math.min(100, x.pct || 0)) + '%"></div></div></div>'));
+    tiles.push(tile(T.rewards, '', '<div class="body">' + (rows.length ? rows.join('') : '<div class="none">' + esc(T.noRewards) + '</div>') +
+      (hidden > 0 ? '<div class="none" style="margin-top:.4em">' + esc(T.hidden.replace('{n}', hidden)) + '</div>' : '') + '</div>'));
+
+    // the arbitration goes into the top row, after Teshin; every top tile spans 4 of 20 columns, the lower ones 5
+    const ar = o.arbitration;
+    if (ar && ar.current) {
+      const c2 = ar.current, n2 = ar.next;
+      tiles.splice(3, 0, tile(T.arbitration, time(c2.end),
+        '<div class="' + (c2.watched ? 'watched' : '') + '"><div class="big">' + esc(c2.mission || '?') + '</div><div class="sub">' + esc([c2.node, c2.faction].filter(Boolean).join(' — ')) + '</div></div>' +
+        (n2 ? '<div class="' + (n2.watched ? 'watched' : '') + '" style="margin-top:.35em"><div class="now">' + esc(T.nextArbi) + ' · ' + time(n2.start) + '</div>' +
+          '<div class="sub" style="white-space:normal">' + esc([n2.mission, n2.node].filter(Boolean).join(' · ')) + (n2.watched ? ' 🔔' : '') + '</div></div>' : '')));
+    }
+    const top = tiles.length - 4;
+    tiles.forEach((t, i) => { tiles[i] = t.replace('<div class="tile ', '<div class="tile ' + (i < top ? 'top ' : 'low ')); });
+
+    // keep the scroll position of each tile across updates
+    const scroll = [...document.querySelectorAll('.body')].map((el) => el.scrollTop);
+    $('grid').innerHTML = tiles.join('');
+    document.querySelectorAll('.body').forEach((el, i) => { el.scrollTop = scroll[i] || 0; });
+  }
+
+  setInterval(() => {
+    document.querySelectorAll('.time[data-x]').forEach((el) => {
+      const ms = Number(el.dataset.x) - Date.now();
+      el.textContent = left(Number(el.dataset.x));
+      el.classList.toggle('soon', ms < 15 * 60000);
+    });
+  }, 1000);
+  render();
+</script>

@@ -1,0 +1,178 @@
+<!--
+  PhoneBox Custom HTML widget: Warframe fissure alerts
+  Pick relic / mission / location / mode; when a new fissure fits a rule, PhoneBox shows a notification.
+  Needs WarframeFeed.exe running and the shortcut "warframe-alerts" (install.ps1 adds it).
+-->
+<style>
+  :root { --muted: #9aa4b2; --tile: rgba(255,255,255,.045); --line: rgba(255,255,255,.07); --accent: #7fd1ff; --field: #1e232b; }
+  .wrap { box-sizing: border-box; height: 100%; padding: 10px; display: grid; grid-template-columns: 11fr 9fr; gap: 10px; font-size: clamp(12px, 1.55vw, 17px); }
+  .panel { background: var(--tile); border-radius: 12px; padding: .8em .9em; min-height: 0; display: flex; flex-direction: column; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: .6em; margin-bottom: .3em; }
+  .label { font-size: .75em; font-weight: 700; letter-spacing: .12em; color: var(--accent); text-transform: uppercase; }
+  .hint { color: var(--muted); font-size: .8em; margin-bottom: .6em; }
+  .toggle { display: flex; align-items: center; gap: .45em; font-size: .85em; color: var(--muted); }
+  .switch { all: unset; width: 2.6em; height: 1.45em; border-radius: 1em; background: #3a414c; position: relative; flex: none; }
+  .switch::after { content: ""; position: absolute; top: .18em; left: .2em; width: 1.1em; height: 1.1em; border-radius: 50%; background: #cfd6de; transition: left .15s; }
+  .switch.on { background: #2f8f5b; } .switch.on::after { left: 1.3em; background: #fff; }
+  .rules { flex: 1; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; min-height: 0; }
+  .rules::-webkit-scrollbar, .matches::-webkit-scrollbar { display: none; }
+  .rule { display: flex; align-items: center; gap: .5em; padding: .45em .55em; border-radius: .55em; background: rgba(255,255,255,.04); margin-bottom: .35em; }
+  .rule .text { flex: 1; min-width: 0; }
+  .rule .main { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rule .sub { color: var(--muted); font-size: .8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .x { all: unset; width: 1.9em; height: 1.9em; display: grid; place-items: center; border-radius: 50%; color: var(--muted); font-size: 1.1em; }
+  .x:active { background: rgba(255,255,255,.1); }
+  .form { border-top: 1px solid var(--line); padding-top: .6em; margin-top: .3em; display: grid; grid-template-columns: 1fr 1fr; gap: .35em .6em; }
+  .field label { display: block; color: var(--muted); font-size: .75em; margin-bottom: .15em; }
+  select { width: 100%; font: inherit; font-size: .9em; color: #eef2f6; background: var(--field); border: 1px solid rgba(255,255,255,.12); border-radius: .5em; padding: .35em .45em; }
+  .add { all: unset; grid-column: 1 / -1; justify-self: start; margin-top: .25em; padding: .4em .9em; border-radius: .6em; background: var(--accent); color: #0b1016; font-weight: 700; }
+  .add[disabled], .x[disabled], .switch[disabled] { opacity: .4; }
+  .status { color: #ffb15c; font-size: .8em; min-height: 1.1em; margin-top: .3em; }
+  .matches { flex: 1; overflow-y: auto; scrollbar-width: none; touch-action: pan-y; min-height: 0; }
+  .m { display: grid; grid-template-columns: 1fr auto; gap: .4em; padding: .45em 0; border-bottom: 1px solid var(--line); }
+  .m .main { font-weight: 600; }
+  .m .sub { color: var(--muted); font-size: .8em; }
+  .eta { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .eta.soon { color: #ffb15c; }
+  .badge { font-size: .7em; font-weight: 700; padding: .05em .4em; border-radius: .35em; margin-left: .35em; vertical-align: .12em; }
+  .sp { background: #5a1f24; color: #ff9b9b; } .storm { background: #1d3550; color: #8cc8ff; }
+  .t1 { color: #d39a62; } .t2 { color: #c9d1d9; } .t3 { color: #f0c94d; } .t4 { color: #c9a7ff; } .t5 { color: #ff7a7a; } .t6 { color: #7fe3d0; }
+  .empty { color: var(--muted); font-size: .85em; padding: .8em 0; }
+</style>
+
+<div class="wrap">
+  <div class="panel">
+    <div class="head">
+      <span class="label" id="title"></span>
+      <span class="toggle"><span id="toggleText"></span><button class="switch" id="switch"></button></span>
+    </div>
+    <div class="hint" id="hint"></div>
+    <div class="rules" id="rules"></div>
+    <div class="form" id="form">
+      <div class="field"><label id="lRelic"></label><select id="relic"></select></div>
+      <div class="field"><label id="lMission"></label><select id="mission"></select></div>
+      <div class="field"><label id="lLocation"></label><select id="location"></select></div>
+      <div class="field"><label id="lMode"></label><select id="mode"></select></div>
+      <button class="add" id="add"></button>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+  <div class="panel">
+    <div class="head"><span class="label" id="matchTitle"></span></div>
+    <div class="matches" id="matches"></div>
+  </div>
+</div>
+
+<script>
+  // ---- settings -----------------------------------------------------------
+  const KEY = 'warframe';                 // the push key WarframeFeed.exe writes (--key); the rules come under KEY + '-alerts'
+  const RUN = 'warframe-alerts';          // the shortcut that hands a change to WarframeFeed.exe
+  const LANG = 'en';                      // 'en' (as in the game) or 'de'
+
+  const T = LANG === 'de' ? {
+    title: 'Fissure-Alerts', on: 'Benachrichtigungen an', off: 'Benachrichtigungen aus',
+    hint: 'Benachrichtigt dich, wenn ein neuer Riss zu einer dieser Regeln passt. Unabhängig von den Filtern im Fissure-Widget.',
+    relic: 'Relic', mission: 'Mission', location: 'Ort', mode: 'Modus', add: '+ Regel hinzufügen', none: 'Noch keine Regeln.',
+    full: 'Maximal {n} Regeln.', pick: 'Wähle mindestens ein Feld aus – sonst passt jeder Riss.', saving: 'Wird gespeichert…', noAnswer: 'Der PC hat nicht geantwortet – läuft WarframeFeed?',
+    matching: 'Passt gerade', noMatch: 'Gerade passt kein Riss.', noFeed: 'WarframeFeed läuft nicht auf dem PC.',
+  } : {
+    title: 'Fissure alerts', on: 'Notifications on', off: 'Notifications off',
+    hint: 'Notify me when a new fissure matches any rule below. These rules are separate from the fissure widget\'s filters.',
+    relic: 'Relic', mission: 'Mission', location: 'Location', mode: 'Mode', add: '+ Add rule', none: 'No rules yet.',
+    full: 'At most {n} rules.', pick: 'Pick at least one field – otherwise every fissure fits.', saving: 'Saving…', noAnswer: 'The computer did not answer – is WarframeFeed running?',
+    matching: 'Matching now', noMatch: 'No fissure matches right now.', noFeed: 'WarframeFeed is not running on the computer.',
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  let cfg = null, data = null, pending = null, failed = false, lastRules = '';
+
+  $('title').textContent = T.title; $('hint').textContent = T.hint; $('add').textContent = T.add; $('matchTitle').textContent = T.matching;
+  $('lRelic').textContent = T.relic; $('lMission').textContent = T.mission; $('lLocation').textContent = T.location; $('lMode').textContent = T.mode;
+
+  phonebox.on('push', (all) => {
+    const rules = all && all[KEY + '-alerts'];
+    const next = rules && rules.data || null;
+    const key = JSON.stringify(next);
+    if (key !== lastRules) { lastRules = key; cfg = next; failed = false; if (pending) { clearTimeout(pending); pending = null; } fillLists(); }
+    const item = all && all[KEY];
+    data = item && item.data || null;
+    render();
+  });
+
+  // the lists come from the feed, so the widget and the feed always agree on the positions
+  let filled = false;
+  function fillLists() {
+    if (!cfg || filled) return;
+    const fill = (id, list) => { $(id).innerHTML = list.map((v, i) => '<option value="' + i + '">' + esc(v) + '</option>').join(''); };
+    fill('relic', cfg.lists.relics); fill('mission', cfg.lists.missions); fill('location', cfg.lists.locations); fill('mode', cfg.lists.modes);
+    filled = true;
+  }
+
+  function send(code) {
+    failed = false;
+    clearTimeout(pending);
+    pending = setTimeout(() => { pending = null; failed = true; render(); }, 8000);
+    phonebox.run(RUN, code);
+    render();
+  }
+
+  function left(x) {
+    const s = Math.max(0, Math.floor((x - Date.now()) / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+    return h ? h + 'h ' + String(m).padStart(2, '0') + 'm' : m + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  }
+
+  function render() {
+    const busy = !!pending;
+    if (!cfg) {
+      $('rules').innerHTML = '<div class="empty">' + esc(T.noFeed) + '</div>';
+      $('switch').disabled = $('add').disabled = true;
+    } else {
+      const L = cfg.lists;
+      $('switch').classList.toggle('on', cfg.enabled);
+      $('switch').disabled = busy;
+      $('toggleText').textContent = cfg.enabled ? T.on : T.off;
+      $('rules').innerHTML = cfg.rules.length ? cfg.rules.map((r, i) =>
+        '<div class="rule"><div class="text"><div class="main">' + esc([r[0] ? L.relics[r[0]] : null, r[1] ? L.missions[r[1]] : null].filter(Boolean).join(' · ') || L.relics[0] + ' · ' + L.missions[0]) + '</div>' +
+        '<div class="sub">' + esc(L.locations[r[2]] + ' · ' + L.modes[r[3]]) + '</div></div>' +
+        '<button class="x" data-i="' + i + '"' + (busy ? ' disabled' : '') + '>✕</button></div>').join('')
+        : '<div class="empty">' + esc(T.none) + '</div>';
+      // "any" in all four fields would fit every fissure: not a rule
+      const allAny = ['relic', 'mission', 'location', 'mode'].every((id) => !Number($(id).value));
+      $('add').disabled = busy || cfg.rules.length >= cfg.max || allAny;
+      $('status').textContent = busy ? T.saving : failed ? T.noAnswer
+        : cfg.rules.length >= cfg.max ? T.full.replace('{n}', cfg.max) : allAny ? T.pick : '';
+    }
+
+    const now = Date.now();
+    const hits = (data && data.fissures || []).filter((f) => f.watched && f.x > now).sort((a, b) => a.x - b.x);
+    $('matches').innerHTML = !data ? '<div class="empty">' + esc(T.noFeed) + '</div>' : hits.length ? hits.map((f) =>
+      '<div class="m"><div><div class="main"><span class="t' + f.tierNum + '">' + esc(f.tier) + '</span> ' + esc(f.mission) +
+      (f.sp ? '<span class="badge sp">SP</span>' : '') + (f.storm ? '<span class="badge storm">⚡</span>' : '') + '</div>' +
+      '<div class="sub">' + esc([f.node, f.planet].filter(Boolean).join(' · ') + (f.enemy ? ' — ' + f.enemy : '')) + '</div></div>' +
+      '<div class="eta' + (f.x - now < 5 * 60000 ? ' soon' : '') + '" data-x="' + f.x + '">' + left(f.x) + '</div></div>').join('')
+      : '<div class="empty">' + esc(T.noMatch) + '</div>';
+  }
+
+  // a change is one number: 1RRMMLLOO adds a rule, 2000000NN removes rule NN, 30000000X switches notifications
+  $('add').onclick = () => {
+    if (!cfg) return;
+    const v = (id) => Number($(id).value) || 0;
+    send(100000000 + v('relic') * 1000000 + v('mission') * 10000 + v('location') * 100 + v('mode'));
+  };
+  $('rules').addEventListener('click', (e) => { const b = e.target.closest('.x'); if (b && !b.disabled) send(200000000 + Number(b.dataset.i)); });
+  $('switch').onclick = () => { if (cfg) send(300000000 + (cfg.enabled ? 0 : 1)); };
+  ['relic', 'mission', 'location', 'mode'].forEach((id) => $(id).addEventListener('change', render));
+
+  setInterval(() => {
+    let gone = false;
+    document.querySelectorAll('.eta[data-x]').forEach((el) => {
+      const ms = Number(el.dataset.x) - Date.now();
+      if (ms <= 0) gone = true;
+      el.textContent = left(Number(el.dataset.x));
+      el.classList.toggle('soon', ms < 5 * 60000);
+    });
+    if (gone) render();
+  }, 1000);
+  render();
+</script>
