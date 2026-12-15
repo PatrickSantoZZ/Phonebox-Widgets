@@ -1,6 +1,6 @@
 # Warframe for PhoneBox
 
-Three [PhoneBox](https://github.com/ersinkoc/phonebox) widgets with Warframe's live world state:
+Four [PhoneBox](https://github.com/ersinkoc/phonebox) widgets with Warframe's live world state:
 
 | Widget | Shows |
 |---|---|
@@ -28,18 +28,50 @@ internet**. The widgets count the timers down by themselves every second.
 
 You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`pwsh`) for the install script.
 
-1. Download `WarframeFeed.exe` from the releases (or build it, see below) and start it. It runs in the background,
-   without a window; to start it with Windows, put a link to it into `shell:startup`.
+1. Download `WarframeFeed.exe` from the [releases](https://github.com/PatrickSantoZZ/Phonebox-Widgets/releases) (or
+   build it, see below), put this folder somewhere only you can change, for example
+   `%LOCALAPPDATA%\PhoneBoxWidgets\warframe-widget`, and start it. It runs in the background, without a window; to start
+   it with Windows, put a link to it into `shell:startup`. **The program is not code-signed**, so Windows SmartScreen may
+   ask before the first start; each release lists the file's SHA-256, which you can compare with
+   `Get-FileHash .\dist\WarframeFeed.exe`.
 2. Add a page in PhoneBox's layout editor (for example with the id `warframe`), then:
    ```powershell
    pwsh .\install.ps1 -Page warframe                          # cycles (4 wide) and fissures (8 wide) side by side
    pwsh .\install.ps1 -Page warframe-info -Only overview      # the overview on a page of its own (12 x 6)
    pwsh .\install.ps1 -Page home -Only cycles -X 0 -Y 4 -W 6 -H 2
    ```
-   The script saves a copy of `config.json` first and PhoneBox picks the change up by itself. Use `-Config <path>`
-   when your agent runs with `--config`.
+   The script saves a copy of `config.json` first (see [what it changes](#what-the-installer-changes)) and PhoneBox
+   picks the change up by itself. Use `-Config <path>` when your agent runs with `--config`.
 
 **By hand instead of the script:** add a **Custom HTML** widget in the layout editor and paste one of the `.html` files.
+
+## What the installer changes
+
+`install.ps1` edits PhoneBox's `config.json` directly and changes nothing else on the computer:
+
+- **A copy of `config.json`** next to it, named `config.json.backup-<date>-<time>`, one per run. **It can hold your
+  PhoneBox keys and tokens** (integration keys, the Wi-Fi key), so delete it once you no longer need it.
+- **Custom HTML widgets** on the page you name (the page itself must exist): `warframe-cycles` and `warframe-fissures`
+  by default, or with `-Only` one of `warframe-cycles`, `warframe-fissures`, `warframe-overview` or `warframe-alerts`.
+  A widget with the same id on that page is replaced.
+- **Only with `-Only alerts`:** the shortcut `warframe-alerts` under `"shortcuts"` (it runs `WarframeFeed.exe rule
+  <number>`, values 0 to 499999999) and its bell icon, uploaded to PhoneBox (`POST /api/settings/shortcut-icon` on
+  `127.0.0.1`).
+
+The installer adds no startup link and starts nothing. `WarframeFeed.exe` writes `watch.txt` and `rules.json` next to
+itself, pushes the world state (`warframe`, which expires after 30 minutes) and the alert rules (`warframe-alerts`,
+which stays) to PhoneBox, and sends PhoneBox notifications for the fissures you watch. It changes no PhoneBox settings.
+
+## Remove it
+
+1. Stop the feed: `WarframeFeed.exe stop`.
+2. If you put a link to it into `shell:startup`, delete that link.
+3. In PhoneBox, **Settings › Pages**: remove the Warframe widgets, and the page if you added it only for them.
+4. If you installed the fissure alerts, delete the `warframe-alerts` shortcut in **Settings › Shortcuts** (PhoneBox
+   deletes its icon by itself) and the rules' pushed value:
+   `Invoke-RestMethod -Method Delete http://127.0.0.1:8765/api/push/warframe-alerts`
+5. Delete the `config.json.backup-*` copies the installer left next to `config.json`, and this folder (with
+   `rules.json` and `watch.txt`).
 
 ## Fissure alerts
 

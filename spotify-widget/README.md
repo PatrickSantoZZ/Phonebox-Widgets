@@ -48,9 +48,11 @@ matter.
 
 You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`pwsh`) for the install script.
 
-1. Download `SpotifyBridge.exe` from the releases (or build it, see below) and put this folder somewhere only you can
-   change, for example `%LOCALAPPDATA%\PhoneBoxWidgets\spotify-widget`. PhoneBox starts the program from its shortcuts, so
-   it should not lie where other accounts could replace it.
+1. Download `SpotifyBridge.exe` from the [releases](https://github.com/PatrickSantoZZ/Phonebox-Widgets/releases) (or
+   build it, see below) and put this folder somewhere only you can change, for example
+   `%LOCALAPPDATA%\PhoneBoxWidgets\spotify-widget`. PhoneBox starts the program from its shortcuts, so it should not lie
+   where other accounts could replace it. **The program is not code-signed**, so Windows SmartScreen may ask before the
+   first start; each release lists the file's SHA-256, which you can compare with `Get-FileHash .\dist\SpotifyBridge.exe`.
 2. Add the shortcuts, and if you like the widget too:
    ```powershell
    pwsh .\install.ps1                                            # shortcuts only
@@ -61,14 +63,42 @@ You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`
    `-WithNowPlaying` puts a Smart Stack there instead: this widget while Spotify is open, PhoneBox's own **Now playing**
    the rest of the time (with its slider on the playing app's own volume, not Windows' master volume). The widget asks
    the stack for attention while Spotify runs, so the switch happens by itself.
-   The script saves a copy of `config.json` first. PhoneBox picks the change up by itself. Use `-Config <path>` when
-   your agent runs with `--config`.
+   The script saves a copy of `config.json` first (see [what it changes](#what-the-installer-changes)). PhoneBox picks
+   the change up by itself. Use `-Config <path>` when your agent runs with `--config`.
 3. Start `SpotifyBridge.exe` (it runs in the background, without a window). To start it with Windows, put a link to
    it into `shell:startup`. A tap on the widget starts it too, but the widget shows nothing before it runs.
 
 **By hand instead of the script:** add the seven entries of [`shortcuts.json`](shortcuts.json) to `"shortcuts"` in
 PhoneBox's `config.json`, with `cmd` set to where `SpotifyBridge.exe` is, then add a **Custom HTML** widget in the
 layout editor and paste [`widget.html`](widget.html) into it.
+
+## What the installer changes
+
+`install.ps1` edits PhoneBox's `config.json` directly and changes nothing else on the computer:
+
+- **A copy of `config.json`** next to it, named `config.json.backup-<date>-<time>`, one per run. **It can hold your
+  PhoneBox keys and tokens** (integration keys, the Wi-Fi key), so delete it once you no longer need it.
+- **Seven shortcuts** under `"shortcuts"`: `spotify-playpause`, `spotify-next`, `spotify-prev`, `spotify-shuffle`,
+  `spotify-repeat`, `spotify-mute` and `spotify-volume` (0–100 in steps of 10), each running `SpotifyBridge.exe` with
+  its command. Shortcuts with these ids are replaced, others are left alone.
+- **Seven key icons**, uploaded to PhoneBox (`POST /api/settings/shortcut-icon` on `127.0.0.1`) for those shortcuts.
+- **Only with `-Page`:** one widget with the id `spotify-app` on that page: a Custom HTML widget holding
+  [`widget.html`](widget.html), or with `-WithNowPlaying` a Smart Stack holding it and a **Now playing** widget (with
+  its volume slider on, no rotation, no dots). With `-ReplaceWidget` the widget it replaces is removed from the page.
+
+The installer adds no startup link and starts nothing. `SpotifyBridge.exe` itself writes no files and changes no
+settings: it only pushes the player's state to PhoneBox (a pushed value that expires after a minute) and takes the
+shortcuts' commands.
+
+## Remove it
+
+1. Stop the bridge: `SpotifyBridge.exe stop`.
+2. If you put a link to it into `shell:startup`, delete that link.
+3. In PhoneBox, **Settings › Shortcuts**: delete the seven `spotify-*` shortcuts. PhoneBox deletes their uploaded
+   icons by itself.
+4. In **Settings › Pages**: remove the Spotify widget (or the Smart Stack) from its page, and put back a widget there if
+   it replaced one, for example **Now playing**.
+5. Delete the `config.json.backup-*` copies the installer left next to `config.json`, and this folder.
 
 ## Settings
 
