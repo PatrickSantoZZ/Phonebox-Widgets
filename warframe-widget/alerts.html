@@ -160,7 +160,7 @@
     const hits = (data && data.fissures || []).filter((f) => f.watched && f.x > now).sort((a, b) => a.x - b.x);
     $('matches').innerHTML = !data ? '<div class="empty">' + esc(T.noFeed) + '</div>' : hits.length ? hits.map((f) =>
       '<div class="m"><div><div class="main"><span class="t' + f.tierNum + '">' + esc(f.tier) + '</span> ' + esc(f.mission) +
-      (f.sp ? '<span class="badge sp">SP</span>' : '') + (f.storm ? '<span class="badge storm">⚡</span>' : '') + '</div>' +
+      (f.sp ? '<span class="badge sp">SP</span>' : '') + (f.storm ? '<span class="badge storm">🚀</span>' : '') + '</div>' +
       '<div class="sub">' + esc([f.node, f.planet].filter(Boolean).join(' · ') + (f.enemy ? ' — ' + f.enemy : '')) + '</div></div>' +
       '<div class="eta' + (f.x - now < 5 * 60000 ? ' soon' : '') + '" data-x="' + f.x + '">' + left(f.x) + '</div></div>').join('')
       : '<div class="empty">' + esc(T.noMatch) + '</div>';

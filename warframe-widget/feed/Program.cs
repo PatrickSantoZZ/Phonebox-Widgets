@@ -12,8 +12,9 @@ using System.Web.Script.Serialization;
 namespace WarframeFeed
 {
     /// <summary>
-    /// WarframeFeed.exe            runs in the background: fetches the void fissures and open-world cycles from
-    ///                             api.warframestat.us every 3 minutes (sooner when one ends) and pushes them to PhoneBox
+    /// WarframeFeed.exe            runs in the background: fetches the void fissures (from the game's world state) and the
+    ///                             open-world cycles (from api.warframestat.us) every 3 minutes (sooner when one ends) and
+    ///                             pushes them to PhoneBox
     /// WarframeFeed.exe once       fetches once and prints what it would push
     /// WarframeFeed.exe stop       ends the background program
     /// Options: --port &lt;n&gt; (PhoneBox's local port, default 8765), --key &lt;name&gt; (push key, default warframe),
@@ -44,6 +45,16 @@ namespace WarframeFeed
         private static string _key = "warframe";
         private static string _platform = "pc";
         private static string _watchFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "watch.txt");
+        private static readonly string NamesFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "names.txt");
+        private const string NamesTemplate =
+@"# Node names the feed doesn't know yet (new regions such as Tau), as the game shows them. One per line:
+#   <node> = <name> (<planet>)
+# A node the feed has no name for shows in the fissure widget by its number, such as ""Node 157 · Tau"". Write it
+# with its region: TauNode157 for the Tau system, SolNode157 for the Origin system. A line here wins over the
+# downloaded name; the feed reads the file at every fetch, so no restart is needed.
+#
+# TauNode999 = Name (Perita)
+";
 
         private const string WatchTemplate =
 @"# Fissure reminders: one search per line. When a fissure turns up that fits every word of a line,
@@ -102,6 +113,7 @@ namespace WarframeFeed
                 using (var wake = new EventWaitHandle(false, EventResetMode.AutoReset, WakeName))
                 {
                     if (!File.Exists(_watchFile)) try { File.WriteAllText(_watchFile, WatchTemplate); } catch { }
+                    if (!File.Exists(NamesFile)) try { File.WriteAllText(NamesFile, NamesTemplate); } catch { }
                     PushRules(LoadRules());
                     var failures = 0;
                     var notified = new HashSet<string>();
@@ -231,13 +243,22 @@ namespace WarframeFeed
             ["max"] = MaxRules,
         }), _key + "-alerts", ttl: false);
 
-        private static bool RuleFits(int[] r, int tierNum, string mission, string planet, bool sp, bool storm)
+        /// <summary>The Tau system's own modes, as the mission of the list they play like.</summary>
+        private static readonly Dictionary<string, string> MissionLike = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Harvest"] = "Defense", ["Sandstorm Survival"] = "Survival", ["Engineer Defense"] = "Mobile Defense",
+        };
+
+        private static bool RuleFits(int[] r, int tierNum, string mission, string planet, string region, bool sp, bool storm)
         {
             var omnia = tierNum == 6;
             // an Omnia fissure takes any relic but Requiem
             if (r[0] != 0 && !(tierNum == r[0] || (omnia && r[0] >= 1 && r[0] <= 4))) return false;
-            if (r[1] != 0 && !string.Equals(Missions[r[1]], mission, StringComparison.OrdinalIgnoreCase)) return false;
-            if (r[2] != 0 && !string.Equals(Locations[r[2]], planet, StringComparison.OrdinalIgnoreCase)) return false;
+            if (r[1] != 0 && !string.Equals(Missions[r[1]], mission, StringComparison.OrdinalIgnoreCase)
+                && !(mission != null && MissionLike.TryGetValue(mission, out var like) && string.Equals(Missions[r[1]], like, StringComparison.OrdinalIgnoreCase))) return false;
+            // "Tau" takes every node of the Tau system, whose planets are Fornax, Perita...
+            if (r[2] != 0 && !string.Equals(Locations[r[2]], planet, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(Locations[r[2]], region, StringComparison.OrdinalIgnoreCase)) return false;
             switch (r[3])
             {
                 case 1: return !sp && !storm;
@@ -261,11 +282,16 @@ namespace WarframeFeed
             {
                 var now = DateTime.UtcNow;
                 var fissures = new List<object>();
-                foreach (var f in (Get("fissures") as object[]) ?? new object[0])
+                var source = FissureSource(now).OfType<Dictionary<string, object>>().Where(d => Time(d, "expiry") > now).ToList();
+                // a node with a Steel Path fissure shows only that one in the game, not a normal fissure on the same node
+                var steelPathNodes = new HashSet<string>(source.Where(d => Get(d, "isHard") is bool h && h).Select(d => Str(d, "node") ?? ""));
+                // a fissure that starts soon: fetch again then, so it shows on time
+                if (_nextStart is DateTime starts) nextChange = Earlier(nextChange, starts);
+                foreach (var d in source)
                 {
-                    if (!(f is Dictionary<string, object> d)) continue;
                     var expiry = Time(d, "expiry");
-                    if (expiry == null || expiry <= now) continue;
+                    if (!(Get(d, "isHard") is bool hard && hard) && !(Get(d, "isStorm") is bool st && st)
+                        && steelPathNodes.Contains(Str(d, "node") ?? "")) continue;
                     Place(Str(d, "node"), out var node, out var planet);
                     var enemy = Str(d, "enemy");
                     if (enemy != null && Regex.IsMatch(enemy, @"Node\d")) enemy = null; // the API has no name for it yet
@@ -273,11 +299,14 @@ namespace WarframeFeed
                     var storm = d.TryGetValue("isStorm", out var sv) && sv is bool sb && sb;
                     var tier = Str(d, "tier"); var mission = Str(d, "missionType");
                     // everything a search word may hit
-                    var words = string.Join(" ", tier, mission, node, planet, enemy,
+                    var words = string.Join(" ", tier, mission, node, planet, Str(d, "system"), enemy,
                         sp ? "steel path sp" : "", storm ? "storm railjack" : "", !sp && !storm ? "normal" : "").ToLowerInvariant();
                     var tierNum = d.TryGetValue("tierNum", out var tnv) ? Convert.ToInt32(tnv, CultureInfo.InvariantCulture) : 0;
                     var watched = watches.Any(w => !IsArbitration(w) && w.All(words.Contains))
-                        || rules.List.Any(r => RuleFits(r, tierNum, mission, planet, sp, storm));
+                        || rules.List.Any(r => RuleFits(r, tierNum, mission, planet, Str(d, "system"), sp, storm));
+                    // Fornax's nodes have no names in the game, only their mode ("Survival (Fornax)"): shown as
+                    // "Fornax · Survival" rather than "Survival · Fornax"
+                    if (planet != null && string.Equals(node, mission, StringComparison.OrdinalIgnoreCase)) { node = planet; planet = mission; }
                     if (watched)
                         matches.Add(new Match
                         {
@@ -465,20 +494,145 @@ namespace WarframeFeed
             return o;
         }
 
+        // ------------------------------------------------------------------ fissures
+
+        // The fissures come from the game's own world state (api.warframe.com, the file the game itself reads): the
+        // community API can lag behind it by an hour and more, and then shows fissures that ended long ago, which the feed
+        // drops. Node ids, mission types and relic tiers there are internal names; WFCD's lists turn them into the names
+        // the game shows. Only for pc (since cross-save the shared world state); other platforms, or when the world state
+        // doesn't answer, read api.warframestat.us as before.
+        private const string WorldStateUrl = "https://api.warframe.com/cdn/worldState.php";
+        private const string WfcdData = "https://raw.githubusercontent.com/WFCD/warframe-worldstate-data/master/data/";
+        private static Dictionary<string, object> _nodes, _missionTypes, _modifiers;
+        private static DateTime _listsAt = DateTime.MinValue;
+        private static DateTime? _nextStart;   // the next fissure the world state lists ahead of its start
+
+        /// <summary>WFCD's node, mission type and relic tier lists, fetched once a day; false while they are missing.</summary>
+        private static bool Lists(DateTime now)
+        {
+            if (_nodes != null && _missionTypes != null && _modifiers != null && now - _listsAt < TimeSpan.FromHours(24)) return true;
+            try
+            {
+                var json = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 };
+                var nodes = json.DeserializeObject(Download(WfcdData + "solNodes.json")) as Dictionary<string, object>;
+                var types = json.DeserializeObject(Download(WfcdData + "missionTypes.json")) as Dictionary<string, object>;
+                var tiers = json.DeserializeObject(Download(WfcdData + "fissureModifiers.json")) as Dictionary<string, object>;
+                if (nodes != null && types != null && tiers != null) { _nodes = nodes; _missionTypes = types; _modifiers = tiers; _listsAt = now; }
+            }
+            catch (Exception ex) { _lastError = "WFCD lists: " + ex.Message; }
+            return _nodes != null && _missionTypes != null && _modifiers != null;   // yesterday's lists still do
+        }
+
+        /// <summary>The running fissures, in the shape api.warframestat.us gives them.</summary>
+        private static IEnumerable<object> FissureSource(DateTime now)
+        {
+            _nextStart = null;
+            if (_platform == "pc")
+            {
+                try
+                {
+                    var fromGame = GameFissures(now);
+                    if (fromGame != null) return fromGame;
+                }
+                catch (Exception ex) { _lastError = "world state: " + ex.Message; }
+            }
+            return (Get("fissures") as object[]) ?? new object[0];
+        }
+
+        /// <summary>The fissures and void storms of the game's world state; null when it is missing, stale or can't be read.</summary>
+        private static List<object> GameFissures(DateTime now)
+        {
+            if (!Lists(now)) return null;
+            var state = new JavaScriptSerializer { MaxJsonLength = 32 * 1024 * 1024 }.DeserializeObject(Download(WorldStateUrl)) as Dictionary<string, object>;
+            if (state == null) return null;
+            // a world state older than half an hour is not the live one
+            var time = Get(state, "Time");
+            if (time == null || now - Epoch.AddSeconds(Convert.ToDouble(time, CultureInfo.InvariantCulture)) > TimeSpan.FromMinutes(30)) return null;
+            var names = OwnNames();
+            var missions = List(state, "ActiveMissions").Select(m => new { m, storm = false })
+                .Concat(List(state, "VoidStorms").Select(m => new { m, storm = true })).ToList();
+            if (missions.Count == 0) return null;
+            var list = new List<object>();
+            foreach (var x in missions)
+            {
+                var m = x.m;
+                var expiry = GameTime(Get(m, "Expiry"));
+                if (expiry == null) continue;
+                // a fissure the world state already lists but that starts later isn't in the game yet
+                if (GameTime(Get(m, "Activation")) is DateTime start && start > now) { _nextStart = Earlier(_nextStart, start); continue; }
+                var nodeId = Str(m, "Node");
+                var node = Get(_nodes, nodeId ?? "") as Dictionary<string, object>;
+                var tier = Get(_modifiers, Str(m, x.storm ? "ActiveMissionTier" : "Modifier") ?? "") as Dictionary<string, object>;
+                if (tier == null) continue;   // not a relic mission
+                var type = Str(m, "MissionType");
+                // void storms carry no mission type: the node has one. So do the Tau system's nodes, whose own modes the
+                // game runs under an older type (Coral's Harvest comes as MT_DEFENSE); elsewhere the node's type is
+                // wordier than the game's mission name ("Dark Sector Survival").
+                var mission = (nodeId ?? "").StartsWith("TauNode") ? Str(node, "type") : null;
+                mission = mission ?? Str(Get(_missionTypes, type ?? "") as Dictionary<string, object>, "value") ?? Str(node, "type");
+                list.Add(new Dictionary<string, object>
+                {
+                    ["id"] = Str(Get(m, "_id") as Dictionary<string, object>, "$oid"),
+                    ["expiry"] = expiry.Value.ToString("o", CultureInfo.InvariantCulture),
+                    ["node"] = NodeName(nodeId, node, names),
+                    ["missionType"] = mission,
+                    ["enemy"] = Str(node, "enemy"),
+                    ["tier"] = Str(tier, "value"),
+                    ["tierNum"] = Get(tier, "num"),
+                    ["isHard"] = Get(m, "Hard") is bool hard && hard,
+                    ["isStorm"] = x.storm,
+                    ["system"] = (nodeId ?? "").StartsWith("TauNode") ? "Tau" : null,
+                });
+            }
+            return list;
+        }
+
+        /// <summary>The names in names.txt, by node id; none when the file is missing.</summary>
+        private static Dictionary<string, string> OwnNames()
+        {
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var line in File.ReadAllLines(NamesFile))
+                {
+                    var l = line.Trim();
+                    var eq = l.IndexOf('=');
+                    if (l.StartsWith("#") || eq <= 0) continue;
+                    var id = l.Substring(0, eq).Trim(); var name = l.Substring(eq + 1).Trim();
+                    if (id.Length > 0 && name.Length > 0) names[id] = name;
+                }
+            }
+            catch { }
+            return names;
+        }
+
+        /// <summary>
+        /// "Carpo (Jupiter)": the own name from names.txt first, then WFCD's. A node WFCD doesn't know yet keeps its id
+        /// ("TauNode157", shown as "Node 157 · Tau"), so it can be named in names.txt. (Fornax's nodes have no names in the
+        /// game either: WFCD's "Survival (Fornax)" is right.)
+        /// </summary>
+        private static string NodeName(string id, Dictionary<string, object> node, Dictionary<string, string> names) =>
+            id != null && names.TryGetValue(id, out var own) ? own : Str(node, "value") ?? id;
+
+        /// <summary>{"$date":{"$numberLong":"1797570406795"}} → its UTC time.</summary>
+        private static DateTime? GameTime(object value) =>
+            Get(Get(value as Dictionary<string, object>, "$date") as Dictionary<string, object>, "$numberLong") is string ms
+                && long.TryParse(ms, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n)
+                ? Epoch.AddMilliseconds(n) : (DateTime?)null;
+
         // ------------------------------------------------------------------ arbitrations
 
         // api.warframestat.us has no working arbitration. browse.wf publishes the hourly schedule (computed from the game's
         // own data, years ahead) and WFCD's node list turns its node ids into names, mission types and factions. Both are
         // fetched once a day.
         private static List<KeyValuePair<long, string>> _arbys;
-        private static Dictionary<string, object> _nodes;
         private static DateTime _arbysAt = DateTime.MinValue;
 
         private static Dictionary<string, object> Arbitration(DateTime now)
         {
             try
             {
-                if (_arbys == null || _nodes == null || now - _arbysAt > TimeSpan.FromHours(24))
+                if (_arbys == null || now - _arbysAt > TimeSpan.FromHours(24))
                 {
                     var schedule = new List<KeyValuePair<long, string>>();
                     foreach (var line in Download("https://browse.wf/arbys.txt").Split('\n'))
@@ -486,11 +640,9 @@ namespace WarframeFeed
                         var parts = line.Split(',');
                         if (parts.Length == 2 && long.TryParse(parts[0], out var ts)) schedule.Add(new KeyValuePair<long, string>(ts, parts[1].Trim()));
                     }
-                    var nodes = new JavaScriptSerializer { MaxJsonLength = 8 * 1024 * 1024 }
-                        .DeserializeObject(Download("https://raw.githubusercontent.com/WFCD/warframe-worldstate-data/master/data/solNodes.json")) as Dictionary<string, object>;
-                    if (schedule.Count > 0 && nodes != null) { _arbys = schedule; _nodes = nodes; _arbysAt = now; }
+                    if (schedule.Count > 0) { _arbys = schedule; _arbysAt = now; }
                 }
-                if (_arbys == null) return null;
+                if (_arbys == null || !Lists(now)) return null;
                 var unix = (long)(now - Epoch).TotalSeconds;
                 var i = _arbys.FindLastIndex(a => a.Key <= unix);
                 if (i < 0 || i + 1 >= _arbys.Count) return null;
@@ -516,7 +668,7 @@ namespace WarframeFeed
         private static string Download(string url)
         {
             var request = (HttpWebRequest)WebRequest.Create(url);
-            request.UserAgent = "PhoneBox-Warframe-Feed/1.0";
+            request.UserAgent = "PhoneBox-Warframe-Feed/1.2";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
             request.Timeout = 30000;
             using (var response = request.GetResponse())
@@ -559,7 +711,7 @@ namespace WarframeFeed
         private static object Get(string endpoint)
         {
             var request = (HttpWebRequest)WebRequest.Create("https://api.warframestat.us/" + Uri.EscapeDataString(_platform) + "/" + endpoint + "?language=en");
-            request.UserAgent = "PhoneBox-Warframe-Feed/1.0";
+            request.UserAgent = "PhoneBox-Warframe-Feed/1.2";
             request.Accept = "application/json";
             request.Headers["Accept-Language"] = "en";
             request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
@@ -598,7 +750,7 @@ namespace WarframeFeed
             catch { }
         }
 
-        private static string Str(Dictionary<string, object> d, string key) => d.TryGetValue(key, out var v) ? v as string : null;
+        private static string Str(Dictionary<string, object> d, string key) => d != null && d.TryGetValue(key, out var v) ? v as string : null;
 
         private static DateTime? Time(Dictionary<string, object> d, string key) =>
             DateTime.TryParse(Str(d, key), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t)

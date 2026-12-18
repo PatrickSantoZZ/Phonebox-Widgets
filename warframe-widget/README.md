@@ -4,25 +4,28 @@ Four [PhoneBox](https://github.com/ersinkoc/phonebox) widgets with Warframe's li
 
 | Widget | Shows |
 |---|---|
-| **Void fissures** (`fissures.html`) | Every active fissure: relic tier, mission, node, faction and a live countdown. Tabs for All / Normal / Steel Path / Void Storm. |
+| **Void fissures** (`fissures.html`) | Every active fissure: relic tier, mission, node, faction and a live countdown. Tabs for All / Normal / Steel Path / Void Storm / Omnia. |
 | **Cycles** (`cycles.html`) | Plains of Eidolon, Earth, Orb Vallis, Cambion Drift, Zariman and Duviri: the state now, the countdown and what comes next. Below them the daily (00:00 UTC) and weekly (Monday 00:00 UTC) reset. |
 | **Overview** (`overview.html`) | Baro Ki'Teer (arrival, or his offers while he is there), Prime Resurgence (its Warframes, weapons and sentinels), Teshin's Steel Path reward, the arbitration now and next, events, the sortie, the archon hunt, the Circuit, and alerts / invasions with the rewards you care about. |
 | **Fissure alerts** (`alerts.html`) | Rules picked on the phone (relic, mission, location, mode); a new fissure that fits one brings a notification. Next to them the fissures that match right now. |
 
 ```
 ┌─ CYCLES ──────────┬─ VOID FISSURES ─────── [All 32|Normal 9|Steel Path 11|Void Storm 12] ─┐
-│ ☀ Plains   19m 05s │ Lith  Skirmish ⚡       Ogal Cluster · Earth — Grineer        26m 08s │
+│ ☀ Plains   19m 05s │ Lith  Skirmish 🚀       Ogal Cluster · Earth — Grineer        26m 08s │
 │ ☀ Earth    3h 36m  │ Lith  Mobile Defense SP Aphrodite · Venus — Corpus          26m 10s │
 │ ❄ Vallis   16m 13s │ Meso  Spy               Shklovsky · Phobos — Corpus          10m 14s │
 │ ...                │ ...                                                                  │
 └────────────────────┴──────────────────────────────────────────────────────────────────────┘
 ```
 
-The data comes from [api.warframestat.us](https://docs.warframestat.us) (no key needed); the arbitration schedule from
-[browse.wf](https://browse.wf/arbys.txt) with node names from [WFCD's node list](https://github.com/WFCD/warframe-worldstate-data),
-both fetched once a day. `WarframeFeed.exe` fetches it
-on the computer every 3 minutes, sooner when a fissure or cycle ends, and pushes it to PhoneBox, so **the phone needs no
-internet**. The widgets count the timers down by themselves every second.
+The fissures and void storms come from the game's own world state (`api.warframe.com/cdn/worldState.php`, the file the
+game itself reads), with the names of nodes, missions and relic tiers from
+[WFCD's lists](https://github.com/WFCD/warframe-worldstate-data) (`solNodes`, `missionTypes`, `fissureModifiers`, fetched
+once a day). The cycles, Baro, the sortie and the rest come from [api.warframestat.us](https://docs.warframestat.us), the
+arbitration schedule from [browse.wf](https://browse.wf/arbys.txt) (once a day). None of them needs a key or an account.
+`WarframeFeed.exe` fetches it on the computer every 3 minutes, sooner when a fissure or cycle ends or a new fissure
+starts, and pushes it to PhoneBox, so **the phone needs no internet**. The widgets count the timers down by themselves
+every second.
 
 ## Install
 
@@ -58,8 +61,8 @@ You need Windows 10 or 11 (.NET Framework 4.8 is part of it) and PowerShell 7 (`
   <number>`, values 0 to 499999999) and its bell icon, uploaded to PhoneBox (`POST /api/settings/shortcut-icon` on
   `127.0.0.1`).
 
-The installer adds no startup link and starts nothing. `WarframeFeed.exe` writes `watch.txt` and `rules.json` next to
-itself, pushes the world state (`warframe`, which expires after 30 minutes) and the alert rules (`warframe-alerts`,
+The installer adds no startup link and starts nothing. `WarframeFeed.exe` writes `watch.txt`, `names.txt` and
+`rules.json` next to itself, pushes the world state (`warframe`, which expires after 30 minutes) and the alert rules (`warframe-alerts`,
 which stays) to PhoneBox, and sends PhoneBox notifications for the fissures you watch. It changes no PhoneBox settings.
 
 ## Remove it
@@ -71,7 +74,7 @@ which stays) to PhoneBox, and sends PhoneBox notifications for the fissures you 
    deletes its icon by itself) and the rules' pushed value:
    `Invoke-RestMethod -Method Delete http://127.0.0.1:8765/api/push/warframe-alerts`
 5. Delete the `config.json.backup-*` copies the installer left next to `config.json`, and this folder (with
-   `rules.json` and `watch.txt`).
+   `rules.json`, `watch.txt` and `names.txt`).
 
 ## Fissure alerts
 
@@ -80,7 +83,9 @@ the shortcut `warframe-alerts` it needs). Pick relic, mission, location and mode
 first switch turns the notifications off and on, the second their sound (on: the phone chimes with the tone picked
 under **Settings › Display › Sound when a notification arrives**, even while that option is off; off: only the toast
 and the vibration). "Lith" to "Axi" also catch Omnia fissures (they take any relic but Requiem);
-the mode **Omnia only** catches only those. The rules are kept in `rules.json` next to `WarframeFeed.exe`.
+the mode **Omnia only** catches only those. The Tau system's own modes count as the mission they play like: Harvest as
+Defense, Sandstorm Survival as Survival, Engineer Defense as Mobile Defense; the location **Tau** takes all of its
+nodes (Fornax, Perita). The rules are kept in `rules.json` next to `WarframeFeed.exe`.
 
 How it travels: a Custom HTML widget can send the computer nothing but numbers, so each change is one number
 (`1RRMMLLOO` adds a rule, `2000000NN` removes rule NN, `30000000X` switches the notifications, `40000000X` their sound) that the shortcut hands
@@ -99,7 +104,7 @@ Neo Survival Grineer
 ```
 
 A fissure matches a line when it fits **every word** of it: a relic tier (`lith`, `meso`, `neo`, `axi`, `requiem`),
-`omnia`, the mission, the node, the planet, the faction, and `steel`, `storm` or `normal`. For each matching fissure
+`omnia`, the mission, the node, the planet (and `tau` for the Tau system), the faction, and `steel`, `storm` or `normal`. For each matching fissure
 PhoneBox shows a **notification on the phone** (toast and vibration, once per fissure; more than three at once come as
 one), and the fissure widget marks it with a 🔔. Changes to the file count from the next fetch, within 3 minutes. After
 the feed restarts it reminds you once more of the matching fissures that are still open.
@@ -125,7 +130,13 @@ At the top of each widget's script:
 ## Limits
 
 - Arbitrations come from browse.wf's schedule, as api.warframestat.us reports only a placeholder for them.
-- Nodes the API has no name for yet (new ones, such as on Tau) show as "Node 124 · Tau".
+- A node WFCD has no name for yet (new ones, such as on Tau) shows as "Node 157 · Tau". Give it its name in `names.txt`
+  next to `WarframeFeed.exe` (the feed creates it on its first start), one per line, `TauNode157 = Name (Perita)`; the
+  feed reads it at every fetch. Fornax's nodes have no names in the game either and show as "Fornax · Survival".
+- When a node has a Steel Path fissure, the game shows no normal fissure on it, and neither does the widget.
+- Void storms are the same for normal and Steel Path (that is picked in the Railjack), so they have no SP mark.
+- If the game's world state doesn't answer, the fissures come from api.warframestat.us, which can lag behind it by an
+  hour or more (then fissures that ended are left out, and the list is short).
 - A Custom HTML widget may not store anything, so the fissure tab goes back to "All" when PhoneBox rebuilds the layout
   (for example when the phone turns).
 

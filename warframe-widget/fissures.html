@@ -90,7 +90,8 @@
       '<button class="tab' + (id === filter ? ' on' : '') + '" data-f="' + id + '">' + esc(label) + '<small>' + live.filter((f) => t(f) && inTier(f)).length + '</small></button>').join('');
     const shown = live.filter((f) => test(f) && inTier(f)).sort((a, b) => (a.tierNum - b.tierNum) || (a.x - b.x));
     $('list').innerHTML = shown.length ? shown.map((f) => {
-      const badges = (filter === 'all' && f.sp ? '<span class="badge sp">SP</span>' : '') + (filter === 'all' && f.storm ? '<span class="badge storm">⚡</span>' : '') +
+      // the tab a row is shown in may already say it (Steel Path, Void Storm); All and Omnia mix them, so there it's marked
+      const badges = (filter !== 'sp' && f.sp ? '<span class="badge sp">SP</span>' : '') + (filter !== 'storm' && f.storm ? '<span class="badge storm">🚀</span>' : '') +
         (f.watched ? '<span class="badge watch">🔔</span>' : '');
       const where = [f.node, f.planet].filter(Boolean).join(' · ') + (f.enemy ? ' — ' + f.enemy : '');
       const ms = f.x - now;
